@@ -1,0 +1,67 @@
+// ==UserScript==
+// @name         Twitter (X) Sort Replies by Likes
+// @namespace    http://tampermonkey.net/
+// @version      2.0
+// @description  Forces Twitter (X) to sort tweet replies by Likes (rankingMode) robustly
+// @author       colleidoscope
+// @match        https://x.com/*
+// @match        https://twitter.com/*
+// @run-at       document-start
+// @grant        none
+// @license      MIT
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    // URL'yi alıp sadece TweetDetail isteklerinde rankingMode'u değiştiren ana fonksiyon
+    const modifyTwitterUrl = (url) => {
+        try {
+            if (typeof url === 'string' && url.includes('/TweetDetail')) {
+                const urlObj = new URL(url, window.location.origin);
+                const params = new URLSearchParams(urlObj.search);
+                const rawVars = params.get('variables');
+
+                if (rawVars) {
+                    // URLSearchParams zaten decode eder, doğrudan parse edebiliriz
+                    const variables = JSON.parse(rawVars);
+
+                    if (variables.rankingMode !== 'Likes') {
+                        variables.rankingMode = 'Likes';
+                        // params.set stringify edilmiş veriyi otomatik olarak doğru şekilde encode eder
+                        params.set('variables', JSON.stringify(variables));
+                        return `${urlObj.origin}${urlObj.pathname}?${params.toString()}`;
+                    }
+                }
+            }
+        } catch (err) {
+            console.warn('[SortByLikes Pro] URL modify error:', err);
+        }
+        return url; // Bir sorun çıkarsa orijinal URL'yi bozmadan geri dön
+    };
+
+    // 1. FETCH API MÜDAHALESİ (Asıl sorunu çözen kısım)
+    const originalFetch = window.fetch;
+    window.fetch = async function (...args) {
+        let [resource, config] = args;
+
+        if (typeof resource === 'string') {
+            args[0] = modifyTwitterUrl(resource);
+        } else if (resource instanceof Request) {
+            const newUrl = modifyTwitterUrl(resource.url);
+            if (newUrl !== resource.url) {
+                args[0] = new Request(newUrl, resource);
+            }
+        }
+        return originalFetch.apply(this, args);
+    };
+
+    // 2. XHR MÜDAHALESİ (Eski sistemler veya fallback'ler için sigorta)
+    const originalOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        url = modifyTwitterUrl(url);
+        return originalOpen.call(this, method, url, ...rest);
+    };
+
+    console.log('[SortByLikes Pro] Ağ dinleyicileri başarıyla başlatıldı.');
+})();
